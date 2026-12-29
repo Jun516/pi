@@ -478,6 +478,18 @@ describe("CombinedAutocompleteProvider", () => {
 			);
 		});
 
+		test("preserves leading and trailing whitespace in a single @ match", async () => {
+			const name = " notes.md\u3000";
+			setupFolder(baseDir, { files: { [name]: "content" } });
+			const provider = new CombinedAutocompleteProvider([], baseDir, requireFdPath());
+			const line = "@notes";
+			const result = await getSuggestions(provider, [line], 0, line.length);
+			assert.ok(result);
+			assert.strictEqual(result.items[0]?.label, name);
+			const applied = provider.applyCompletion([line], 0, line.length, result.items[0]!, result.prefix);
+			assert.strictEqual(applied.lines[0], `@"${name}" `);
+		});
+
 		test("quotes paths containing whitespace or CJK punctuation for @ suggestions", async () => {
 			const provider = new CombinedAutocompleteProvider([], baseDir, requireFdPath());
 			for (const separator of [" ", "\u3000", "，", "。"]) {
