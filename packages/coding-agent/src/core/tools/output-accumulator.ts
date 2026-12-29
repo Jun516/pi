@@ -146,11 +146,19 @@ export class OutputAccumulator {
 			await file.read(tail, 0, tailBytes, size - tailBytes);
 			// Cut at character boundaries: streaming decode holds back an incomplete trailing sequence,
 			// and the tail skips leading continuation bytes.
-			const headText = new TextDecoder().decode(head, { stream: true });
+			const headDecoder = new TextDecoder();
+			const headText = headDecoder.decode(head, { stream: true });
+			// A nonempty flush means the decoder held back a partial character. Count the gap in raw
+			// bytes: re-encoding the decoded text would miscount invalid UTF-8 and byte order marks.
+			let headEnd = head.length;
+			if (headDecoder.decode()) {
+				headEnd--;
+				while (headEnd > 0 && (head[headEnd] & 0xc0) === 0x80) headEnd--;
+			}
 			let tailStart = 0;
 			while (tailStart < tail.length && (tail[tailStart] & 0xc0) === 0x80) tailStart++;
 			const tailText = new TextDecoder().decode(tail.subarray(tailStart));
-			const omitted = size - headBytes - tailBytes;
+			const omitted = size - headEnd - (tail.length - tailStart);
 			return { content: `${headText}\n\n[... ${omitted} bytes omitted ...]\n\n${tailText}`, truncated: true };
 		} finally {
 			await file.close();
