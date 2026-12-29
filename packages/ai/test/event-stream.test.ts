@@ -59,6 +59,25 @@ describe("EventStream", () => {
 		expect(await secondEvent).toEqual({ value: 2, done: false });
 	});
 
+	it("delivers a terminal event once and finishes all other waiting consumers without end()", async () => {
+		const stream = new EventStream<number, string>(
+			(event) => event === 3,
+			(event) => String(event),
+		);
+		const first = stream[Symbol.asyncIterator]();
+		const pending = [first.next(), stream[Symbol.asyncIterator]().next(), stream[Symbol.asyncIterator]().next()];
+
+		stream.push(3);
+
+		expect(await stream.result()).toBe("3");
+		expect(await Promise.all(pending)).toEqual([
+			{ value: 3, done: false },
+			{ value: undefined, done: true },
+			{ value: undefined, done: true },
+		]);
+		expect(await first.next()).toEqual({ value: undefined, done: true });
+	});
+
 	it("drains buffered events after end and resolves the explicit result", async () => {
 		const stream = new EventStream<number, string>(
 			() => false,

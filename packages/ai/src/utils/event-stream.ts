@@ -52,6 +52,7 @@ export class EventStream<T, R = T> implements AsyncIterable<T> {
 		const waiter = this.waiting.dequeue();
 		if (waiter) {
 			waiter({ value: event, done: false });
+			if (this.done) this.finishWaitingConsumers();
 		} else {
 			this.queue.enqueue(event);
 		}
@@ -62,10 +63,13 @@ export class EventStream<T, R = T> implements AsyncIterable<T> {
 		if (result !== undefined) {
 			this.resolveFinalResult(result);
 		}
-		// Notify all waiting consumers that we're done
+		this.finishWaitingConsumers();
+	}
+
+	private finishWaitingConsumers(): void {
 		while (this.waiting.length > 0) {
 			const waiter = this.waiting.dequeue()!;
-			waiter({ value: undefined as any, done: true });
+			waiter({ value: undefined, done: true });
 		}
 	}
 
