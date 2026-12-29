@@ -1,3 +1,4 @@
+import { StringDecoder } from "node:string_decoder";
 import { type JsonRpcMessage, parseJsonRpcMessage } from "../protocol/jsonrpc.ts";
 import { DEFAULT_MAX_MESSAGE_BYTES } from "./transport.ts";
 
@@ -6,7 +7,7 @@ const DEFAULT_MAX_STDERR_BYTES = 64 * 1024;
 export interface JsonRpcLineReaderOptions {
 	maxMessageBytes?: number;
 	maxStderrBytes?: number;
-	/** Every stderr chunk, decoded as UTF-8. */
+	/** Every stderr chunk, with incomplete UTF-8 characters held until more bytes arrive or the stream ends. */
 	onStderr?: (chunk: string) => void;
 	onMessage(message: JsonRpcMessage): void;
 	onError(error: unknown): void;
@@ -22,6 +23,7 @@ export class JsonRpcLineReader {
 	private stdoutChunks: Buffer[] = [];
 	private stdoutPendingBytes = 0;
 	private stderrBuffer = Buffer.alloc(0);
+	private readonly stderrDecoder = new StringDecoder("utf8");
 
 	constructor(options: JsonRpcLineReaderOptions) {
 		this.options = options;
@@ -83,11 +85,13 @@ export class JsonRpcLineReader {
 		const maxStderrBytes = this.options.maxStderrBytes ?? DEFAULT_MAX_STDERR_BYTES;
 		this.stderrBuffer = Buffer.concat([this.stderrBuffer, chunk]);
 		if (this.stderrBuffer.length > maxStderrBytes) this.stderrBuffer = this.stderrBuffer.subarray(-maxStderrBytes);
-		this.options.onStderr?.(Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength).toString("utf8"));
+		this.options.onStderr?.(this.stderrDecoder.write(chunk));
 	}
 
-	/** Ends stdout: a message without its newline is reported as an error and dropped. */
+	/** Flushes stderr and reports a stdout message without its newline as an error. */
 	end(): void {
+		const tail = this.stderrDecoder.end();
+		if (tail) this.options.onStderr?.(tail);
 		if (Buffer.concat(this.stdoutChunks).toString("utf8").trim()) {
 			this.options.onError(new Error("MCP stdio server closed with an incomplete JSON-RPC message"));
 		}
